@@ -307,10 +307,13 @@ def assert_reply(feature: str, result: Execution, *, live: bool = False) -> None
             require(calls[0].id == CALL_ID, "Tool call ID changed")
     elif feature == "length":
         require(reply.finish == "length", f"Expected length finish, got {reply.finish}")
-    elif not live:
+    else:
         text = "".join(part.text for part in reply.parts if isinstance(part, Text))
-        require(text == "fixture-ok", f"Unexpected text: {text[:100]!r}")
-        require(reply.finish == "stop", f"Expected stop finish, got {reply.finish}")
+        if live:
+            require(bool(text.strip()), "Expected nonempty assistant text")
+        else:
+            require(text == "fixture-ok", f"Unexpected text: {text[:100]!r}")
+            require(reply.finish == "stop", f"Expected stop finish, got {reply.finish}")
     if feature in {"usage", "stream", "tool_stream"}:
         require(reply.usage is not None, "Usage missing from response")
         if not live:

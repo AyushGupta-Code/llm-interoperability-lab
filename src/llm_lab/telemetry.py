@@ -1,5 +1,7 @@
 """Prometheus metrics with bounded labels."""
 
+import logging
+
 from prometheus_client import Counter, Histogram
 
 ATTEMPTS = Counter("lab_provider_attempts_total", "HTTP attempts", ["dialect", "outcome"])
@@ -16,3 +18,15 @@ def cost_usd(
 ) -> float:
     """Estimate costs using explicitly supplied uncached input/output rates."""
     return (input_tokens * rates_per_million[0] + output_tokens * rates_per_million[1]) / 1_000_000
+
+
+def configure_logging() -> None:
+    """Emit Lab log records to stderr in standalone application processes."""
+    logger = logging.getLogger("llm_lab")
+    if logger.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False

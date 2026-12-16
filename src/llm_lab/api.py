@@ -31,6 +31,7 @@ from .reports import markdown
 from .sessions import Conflict, Missing, Sessions
 from .storage import Storage
 from .suite import CASES, Runner
+from .telemetry import configure_logging
 from .transport import Gateway
 from .worker import Worker
 
@@ -79,6 +80,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         nonlocal active
+        if runner is None:
+            configure_logging()
         async with httpx.AsyncClient() as client:
             backend = runner or Runner(
                 Gateway(client, config.gateway_url, config.gateway_token),

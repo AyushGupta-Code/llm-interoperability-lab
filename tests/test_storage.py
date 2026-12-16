@@ -1,6 +1,7 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -106,8 +107,8 @@ def test_compaction_rejects_orphan_results() -> None:
 
 
 @pytest.fixture
-async def local_store() -> AsyncIterator[Storage]:
-    store = Storage("sqlite+aiosqlite://")
+async def local_store(tmp_path: Path) -> AsyncIterator[Storage]:
+    store = Storage(f"sqlite+aiosqlite:///{tmp_path / 'test.sqlite'}")
     async with store.engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     yield store
@@ -188,7 +189,7 @@ async def test_sdk_against_api(local_store: Storage) -> None:
                 first = await client.run(RunRequest(cases=["chat-openai.text"]))
                 assert first.results[0].status == "pass"
                 assert await client.report(first.id) == first
-                assert "chat-openai" not in first.results[0].endpoint
+                assert first.results[0].endpoint == "/v1/chat/completions"
                 assert "/v1/chat/completions" in await client.report_markdown(first.id)
                 session = await client.create_session()
                 update = SessionUpdate(revision=0, messages=[message("user", "hello")])

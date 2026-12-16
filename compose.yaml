@@ -1,0 +1,105 @@
+x-lab-image: &lab-image
+  image: llm-interoperability-lab:0.1.0
+  build: .
+x-storage-env: &storage-env
+  LAB_DATABASE_URL: postgresql+asyncpg://lab:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/lab
+  LAB_REDIS_URL: redis://redis:6379/0
+x-fixture: &fixture
+  <<: *lab-image
+  command: ["uvicorn", "llm_lab.fixtures:app", "--host", "0.0.0.0", "--port", "8080"]
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+services:
+  postgres:
+    image: postgres:18.7-bookworm@sha256:d61945156bb80d74caf2b77220d826eca2c1bc4e28fc8d9a4b3b7addd490ad3d
+    environment:
+      POSTGRES_DB: lab
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:8.0.5-bookworm@sha256:dbd4be0dd40f16bd91486087680fc2d25666e807b937774906dc111a621ce556
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  openai-fixture:
+    <<: *fixture
+    ports:
+      - "127.0.0.1:8081:8080"
+  anthropic-fixture:
+    <<: *fixture
+    ports:
+      - "127.0.0.1:8082:8080"
+  gateway:
+    image: ghcr.io/berriai/litellm:v1.113.5@sha256:929120feb76d45552a9514f1b22a30a18d1ba1fbd0518a70dae63be5dc956759
+    command: ["--config", "/config/litellm.yaml", "--host", "0.0.0.0", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      FIXTURE_OPENAI_URL: http://openai-fixture:8080/v1
+      FIXTURE_ANTHROPIC_URL: http://anthropic-fixture:8080
+    volumes:
+      - ./config/litellm.yaml:/config/litellm.yaml:ro
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      openai-fixture:
+        condition: service_healthy
+      anthropic-fixture:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  migrate:
+    <<: *lab-image
+    command: ["alembic", "upgrade", "head"]
+    environment: *storage-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+  lab:
+    <<: *lab-image
+    environment:
+      <<: *storage-env
+      LAB_API_KEY: ${LAB_API_KEY:?Set LAB_API_KEY in .env}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
+      LAB_GATEWAY_URL: http://gateway:4000
+      LAB_OPENAI_FIXTURE: http://openai-fixture:8080
+      LAB_ANTHROPIC_FIXTURE: http://anthropic-fixture:8080
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+volumes:
+  postgres-data:
+  redis-data:

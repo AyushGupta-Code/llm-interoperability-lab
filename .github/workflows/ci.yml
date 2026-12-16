@@ -1,0 +1,61 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.8'
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked --extra server
+      - run: uv run --locked --extra server ruff check src tests migrations examples upstream
+      - run: uv run --locked --extra server ruff format --check src tests migrations examples upstream
+      - run: uv run --locked --extra server mypy src tests migrations examples
+      - run: uv run --locked --extra server pytest -m 'not gateway and not storage and not live'
+      - run: uv build
+      - name: Install and import the wheel outside the checkout
+        run: |
+          uv venv "$RUNNER_TEMP/lab-wheel"
+          uv pip install --python "$RUNNER_TEMP/lab-wheel/bin/python" dist/*.whl
+          cd "$RUNNER_TEMP"
+          lab_python="$RUNNER_TEMP/lab-wheel/bin/python"
+          "$lab_python" -c 'from llm_lab.sdk import Client, AsyncClient'
+
+  gateway-storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LAB_TEST_GATEWAY: http://localhost:4000
+      LAB_TEST_DATABASE_URL: postgresql+asyncpg://lab:lab-local-password@localhost:5432/lab
+      LAB_TEST_REDIS_URL: redis://localhost:6379/0
+      LITELLM_MASTER_KEY: sk-local-gateway-example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.8'
+          python-version: '3.11'
+      - run: uv sync --locked --extra server
+      - run: docker compose --env-file .env.example up --build --wait --wait-timeout 180 lab
+      - run: uv run --locked --extra server pytest -m 'gateway or storage'
+      - run: uv run --locked --extra server llm-lab run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compatibility
+          path: reports/
+      - if: failure()
+        run: docker compose --env-file .env.example logs
+      - if: always()
+        run: docker compose --env-file .env.example down -v

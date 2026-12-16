@@ -41,3 +41,26 @@ async def test_litellm_wire(case: Case) -> None:
         )
         result = await runner.observe(case)
     assert result.status == "pass", result
+
+
+@pytest.mark.gateway
+async def test_gateway_replays_opaque_responses_id_on_same_route() -> None:
+    from llm_lab.models import Dialect
+    from llm_lab.suite import ROUTES, probe_request
+
+    gateway_url = os.getenv("LAB_TEST_GATEWAY")
+    if not gateway_url:
+        pytest.skip("Set LAB_TEST_GATEWAY for pinned gateway tests")
+    async with httpx.AsyncClient() as client:
+        gateway = Gateway(client, gateway_url, os.getenv("LITELLM_MASTER_KEY"))
+        first = await gateway.execute(
+            Dialect.RESPONSES, probe_request(ROUTES[1], "text", "fab15"), "fab15"
+        )
+        followup = probe_request(ROUTES[1], "text", "fab16").model_copy(
+            update={"previous_response_id": first.reply.id}
+        )
+        second = await gateway.execute(Dialect.RESPONSES, followup, "fab16")
+        assert second.reply.finish == "stop"
+        fixture = os.getenv("LAB_OPENAI_FIXTURE", "http://localhost:8081")
+        trace = await client.get(f"{fixture}/trace/fab16")
+        assert trace.json()[-1]["body"]["previous_response_id"] == "resp_lab"

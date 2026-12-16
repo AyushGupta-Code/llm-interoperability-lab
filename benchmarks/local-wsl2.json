@@ -1,0 +1,23 @@
+{
+  "mode": "deterministic HTTP fixture",
+  "samples_per_path": 200,
+  "warmups_per_path": 20,
+  "concurrency": 1,
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "python": "3.11.18",
+  "gateway_round_trip_ms": {
+    "p50": 19.411,
+    "p95": 20.401,
+    "p99": 21.123
+  },
+  "direct_round_trip_ms": {
+    "p50": 2.023,
+    "p95": 2.418,
+    "p99": 2.577
+  },
+  "paired_gateway_delta_ms": {
+    "p50": 17.356,
+    "p95": 18.495,
+    "p99": 19.286
+  }
+}

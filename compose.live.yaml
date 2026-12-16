@@ -1,0 +1,13 @@
+services:
+  gateway:
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_MODEL: openai/${OPENAI_MODEL:-gpt-4.1-mini}
+      ANTHROPIC_MODEL: anthropic/${ANTHROPIC_MODEL:-claude-sonnet-4-20250514}
+      OLLAMA_MODEL: ollama_chat/${OLLAMA_MODEL:-llama3.2}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+    volumes:
+      - ./config/litellm.live.yaml:/config/litellm.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
