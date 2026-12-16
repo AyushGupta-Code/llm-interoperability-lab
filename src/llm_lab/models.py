@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 JsonObject = dict[str, JsonValue]
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
+ProviderID = Annotated[str, Field(min_length=1, max_length=4096)]
 
 
 class Contract(BaseModel):
@@ -81,7 +82,7 @@ class Request(Contract):
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0, le=2)
     stream: bool = False
-    previous_response_id: Identifier | None = None
+    previous_response_id: ProviderID | None = None
 
 
 class Usage(Contract):
@@ -91,7 +92,7 @@ class Usage(Contract):
 
 
 class Reply(Contract):
-    id: Identifier
+    id: ProviderID
     model: Identifier
     parts: list[Part]
     finish: str
@@ -117,6 +118,8 @@ class Observation(Contract):
     endpoint: str
     upstream_endpoint: str | None = None
     mode: Literal["mock", "live"]
+    execution: Literal["gateway", "direct-fixture"] = "gateway"
+    estimated_cost_usd: float | None = None
     feature: str
     expected: str
     observed: str
@@ -150,7 +153,7 @@ class Session(Contract):
 class SessionUpdate(Contract):
     revision: int = Field(ge=0)
     messages: list[Message] = Field(default_factory=list, max_length=100)
-    previous_response_ids: dict[Identifier, Identifier] = Field(default_factory=dict)
+    previous_response_ids: dict[Identifier, ProviderID] = Field(default_factory=dict)
     keep_last_turns: int | None = Field(default=None, ge=1, le=100)
 
 

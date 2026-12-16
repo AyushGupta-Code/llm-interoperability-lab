@@ -32,6 +32,7 @@ packages = ["src/llm_lab"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+testpaths = ["tests"]
 markers = ["gateway: requires a running LiteLLM gateway and fixtures", "storage: requires Redis and PostgreSQL", "live: opt-in provider or local model calls"]
 
 [tool.ruff]

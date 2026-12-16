@@ -1,0 +1,32 @@
+model_list:
+  - model_name: fixture-fail
+    litellm_params:
+      model: openai/gpt-4.1-mini-fail
+      api_base: os.environ/FIXTURE_OPENAI_URL
+      api_key: fixture-only
+  - model_name: fixture-openai
+    litellm_params:
+      model: openai/gpt-4.1-mini
+      api_base: os.environ/FIXTURE_OPENAI_URL
+      api_key: fixture-only
+  - model_name: fixture-bridge
+    litellm_params:
+      model: openai/gpt-4.1-mini
+      api_base: os.environ/FIXTURE_OPENAI_URL
+      api_key: fixture-only
+      use_chat_completions_api: true
+  - model_name: fixture-anthropic
+    litellm_params:
+      model: anthropic/claude-sonnet-4-20250514
+      api_base: os.environ/FIXTURE_ANTHROPIC_URL
+      api_key: fixture-only
+litellm_settings:
+  drop_params: false
+router_settings:
+  num_retries: 0
+  fallbacks:
+    - fixture-fail: [fixture-openai]
+  timeout: 10
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  disable_spend_logs: true

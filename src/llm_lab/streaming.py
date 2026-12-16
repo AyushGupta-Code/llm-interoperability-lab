@@ -37,6 +37,9 @@ class Stream:
         self.calls: dict[int, Wire] = {}
         self.fragments: dict[int, str] = {}
         self.done = False
+        self.response_items: dict[int, str] = {}
+        self.response_deltas: dict[tuple[int, int], str] = {}
+        self.closed_blocks: set[int] = set()
 
     def _chat(self, payload: Wire) -> None:
         self.body.update(id=payload["id"], model=payload["model"])
@@ -77,6 +80,8 @@ class Stream:
             self.body["content"].append(payload["content_block"])
         elif event == "content_block_delta":
             index = payload["index"]
+            if index in self.closed_blocks:
+                raise ProtocolError("Messages delta followed a closed content block")
             block = self.body["content"][index]
             delta = payload["delta"]
             if delta["type"] == "text_delta":
@@ -87,17 +92,54 @@ class Stream:
                 raise Unsupported(f"Messages delta: {delta['type']}")
         elif event == "content_block_stop":
             index = payload["index"]
+            if index >= len(self.body["content"]) or index in self.closed_blocks:
+                raise ProtocolError("Messages stop referenced an unopened or closed block")
+            self.closed_blocks.add(index)
             if index in self.fragments:
                 self.body["content"][index]["input"] = json.loads(self.fragments.pop(index))
         elif event == "message_delta":
             self.body.update(payload["delta"])
             self.body["usage"].update(payload.get("usage") or {})
         elif event == "message_stop":
-            if self.fragments or not self.body.get("stop_reason"):
+            if len(self.closed_blocks) != len(self.body["content"]) or not self.body.get(
+                "stop_reason"
+            ):
                 raise ProtocolError("Messages stream ended before all blocks or stop reason")
             self.done = True
         elif event != "ping":
             raise Unsupported(f"Messages event: {event}")
+
+    def _responses(self, event: str, payload: Wire) -> None:
+        if event == "response.output_item.added":
+            index = payload["output_index"]
+            if index in self.response_items:
+                raise ProtocolError("Responses item announced twice")
+            self.response_items[index] = payload["item"]["id"]
+        elif event in {"response.output_text.delta", "response.function_call_arguments.delta"}:
+            index = payload["output_index"]
+            if (
+                self.response_items.get(index) != payload["item_id"]
+                or index not in self.response_items
+            ):
+                raise ProtocolError("Responses delta references an unannounced output item")
+            slot = (
+                index,
+                payload["content_index"] if event == "response.output_text.delta" else -1,
+            )
+            self.response_deltas[slot] = self.response_deltas.get(slot, "") + payload["delta"]
+        elif event in {"response.completed", "response.incomplete"}:
+            self.body = payload["response"]
+            outputs = self.body["output"]
+            for (index, content_index), value in self.response_deltas.items():
+                item = outputs[index]
+                final = (
+                    item["arguments"]
+                    if content_index == -1
+                    else item["content"][content_index]["text"]
+                )
+                if value != final:
+                    raise ProtocolError("Responses terminal output disagrees with streamed deltas")
+            self.done = True
 
     def add(self, event: str, data: str) -> None:
         """Consume a frame, retaining protocol failures as explicit exceptions."""
@@ -120,9 +162,10 @@ class Stream:
                 if event and event != kind:
                     raise ProtocolError(f"SSE event {event} differs from payload type {kind}")
                 self._messages(kind, payload)
-            elif kind in {"response.completed", "response.incomplete"}:
-                self.body = payload["response"]
-                self.done = True
+            else:
+                if event and event != kind:
+                    raise ProtocolError(f"SSE event {event} differs from payload type {kind}")
+                self._responses(kind, payload)
         except (ProtocolError, Unsupported):
             raise
         except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
